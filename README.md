@@ -14,6 +14,30 @@ Across **177 waveform files** from two PhysioNet collections, BPS1 reduced 24.52
 
 The [full byte counts](benchmarks/full.jsonl) cover the WFDB `.dat` files only. Keep the matching headers, annotations and licenses. No recordings are distributed here.
 
+## How compression works
+
+![Lossless example showing eight samples, their differences, zigzag codes and two byte planes. Seven high bytes are zero.](docs/00-lossless.png)
+
+The lossless path groups similar bytes. Decoding reassembles the words, reverses zigzag coding, then adds the differences back together. The original waveform is recovered exactly.
+
+![A synthetic ECG peak with original samples and a linear fit through every sixth sample.](docs/01-spline.png)
+
+With a loss budget, the i16 encoder can store selected points called **knots** and reconstruct intermediate samples by linear interpolation. The actual codec selected a six-sample spacing for this synthetic example. A noisier signal may need every sample.
+
+### How the error is computed
+
+![One synthetic beat with the reconstructed waveform overlaid. The magnified residual below shows differences hidden at the original scale. The full block has 0.445 percent error.](docs/02-error.png)
+
+For each channel, subtract each original sample from its reconstruction. Square those differences, average them, and take the square root. Divide by the population standard deviation of the original samples in that block, then multiply by 100.
+
+$$
+E = 100 \sqrt{\frac{\sum_i (\hat{x}_i - x_i)^2}{\sum_i (x_i - \bar{x})^2}}
+$$
+
+In this example, the RMS difference is 11.473 counts and the original standard deviation is 2,577.15 counts. The resulting **0.445%** passes the **0.5%** limit. A constant channel has no variation, so the encoder keeps it exact. The i16 encoder also checks the largest absolute deviation. Float32 conversion checks the RMS bound only.
+
+[Regenerate the figures](benchmarks/visuals.py) with `cargo build --release --locked` and `python3 benchmarks/visuals.py` from the repository root with NumPy and Matplotlib installed. The traces are synthetic. The comparison below uses published aggregate measurements.
+
 ## Install
 
 Use stable Rust with Cargo and a system installation of libzstd. On macOS use `brew install zstd`. On Debian or Ubuntu use `sudo apt install libzstd-dev zstd`. For a custom library location set `ZSTD_LIB_DIR` to its directory.
@@ -86,9 +110,11 @@ The last argument is **loss percent**, from 0 to 100 in steps of 0.01. In Rust, 
 
 For each channel within each block, the error is the RMS difference divided by the original signal’s population standard deviation. At 1%, RMS error cannot exceed 0.01 standard deviations, and absolute error at any sample cannot exceed 0.04 standard deviations. Constant channels and the −32768 missing code are preserved exactly. The encoder tries sample quantization, piecewise linear splines and exact coding. Only candidates passing both checks can win. See [format details](FORMAT.md#optional-bpl1-waveform-format).
 
-This is a waveform error bound. It gives no guarantee about diagnostic accuracy, individual peaks, or performance on short windows. Keep metadata, event labels, timestamps, packed samples, floating-point data and container headers out of the lossy path. Do not repeatedly recompress reconstructed signals, as errors can accumulate.
+This is a waveform error bound. It gives no guarantee about diagnostic accuracy, individual peaks, or performance on short windows. Keep metadata, event labels, timestamps, packed samples and container headers exact. Use only the dedicated float32 path for float32 waveforms. Do not repeatedly recompress reconstructed signals, as errors can accumulate.
 
 ### Measured 1% loss limit
+
+![At a 1 percent limit, measured savings versus lossless encoding were 66.0 percent for wrist exercise, 52.2 percent for EPHNOGRAM and 1.9 percent for Long Term AF.](docs/03-benchmark.png)
 
 Nine complete signed i16 waveform files, three per collection. Decimal MB. Savings use the current lossless BPS1 size as the denominator. The rounding-only column disables splines. The last column is the highest measured centered RMS error over all channels and blocks.
 
