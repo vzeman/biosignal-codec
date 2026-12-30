@@ -34,7 +34,9 @@ fn auto_transcode() {
                 assert!(dst.len() < src.len());
                 for (a, b) in raw.chunks(15360 * 8).zip(bytes.chunks(15360 * 8)) {
                     let vals = |buf: &[u8]| {
-                        buf.chunks_exact(8)
+                        buf.as_chunks::<8>()
+                            .0
+                            .iter()
                             .map(|p| {
                                 assert_eq!(&p[4..], &2f32.to_le_bytes());
                                 f32::from_le_bytes(p[..4].try_into().unwrap()) as f64

@@ -138,8 +138,10 @@ pub(crate) fn restore(mut src: &[u8], n: usize, ch: usize) -> io::Result<Vec<u8>
         let raw = transform(&zstd(&src[..m], 2 * count, false)?, 2, 1, true);
         src = &src[m..];
         let knots: Vec<_> = raw
-            .chunks_exact(2)
-            .map(|p| i16::from_le_bytes([p[0], p[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|p| i16::from_le_bytes(*p))
             .collect();
         let data = if spacing == 1 && step == 1 {
             knots

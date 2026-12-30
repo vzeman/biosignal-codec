@@ -10,8 +10,10 @@ fn decode(blob: &[u8]) -> Vec<i16> {
     let mut bytes = vec![];
     lossy::decode(blob, &mut bytes).unwrap();
     bytes
-        .chunks_exact(2)
-        .map(|p| i16::from_le_bytes([p[0], p[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| i16::from_le_bytes(*p))
         .collect()
 }
 fn verify(samples: &[i16], ch: usize, bp: u16) {
