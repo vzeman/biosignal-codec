@@ -1,0 +1,6 @@
+{"dataset": "wrist", "files": 3, "original": 13486170, "zstd": 12862922, "bps": 8037103}
+{"dataset": "ltafdb", "files": 3, "original": 121282560, "zstd": 58010420, "bps": 37138077}
+{"dataset": "pulse-transit-time-ppg", "files": 3, "original": 19669959, "zstd": 13778939, "bps": 9702434}
+{"dataset": "sleep-accel", "files": 3, "original": 209444260, "zstd": 60847261, "bps": 60003169}
+{"dataset": "ephnogram", "files": 3, "original": 116160000, "zstd": 67297581, "bps": 23530919}
+{"dataset": "auricle", "files": 3, "original": 474608800, "zstd": 241539106, "bps": 158872979}

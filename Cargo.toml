@@ -1,0 +1,11 @@
+[package]
+name = "biosignal-codec"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Lossless block compression and indexed window reads for interleaved biological signals"
+repository = "https://github.com/vzeman/biosignal-codec"
+keywords = ["biosignals", "compression", "ecg", "ppg", "zstd"]
+
+[dependencies]
+sha2 = "0.10.9"
