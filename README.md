@@ -29,8 +29,24 @@ python3 examples/windows.py
 Include the library in another Rust project with this entry under `[dependencies]`.
 
 ```toml
-biosignal-codec = { git = "https://github.com/vzeman/biosignal-codec", tag = "v0.2.0" }
+biosignal-codec = { git = "https://github.com/vzeman/biosignal-codec", tag = "v0.3.0" }
 ```
+
+## Convert a lossless recording
+
+For a BPS1 file made with `pack 2 CHANNELS` containing raw signed little-endian i16 samples, convert without a raw temporary file. Write to a **different path** and discard partial output on any error.
+
+```sh
+biosignal-codec convert-i16 0.5 < recording.dat.bps > smaller.bps
+biosignal-codec unpack < smaller.bps > reconstructed.dat
+biosignal-codec windows smaller.bps
+```
+
+For interleaved little-endian float32 recordings made with `pack 4 CHANNELS`, use `convert-f32 0.5 15360` to bound the error separately for each channel every 15,360 frames. At 512 Hz that covers 30 seconds. The limit is centered RMS error as a percentage of the original standard deviation within each block. It does not bound individual peaks or changes in model predictions. Smaller files are not guaranteed.
+
+Both conversions read channels from BPS1 and reject previously lossy streams. The caller must know the sample type. Never apply waveform conversion directly to opaque files such as ZIP, labels, or WAV headers. For a known exact header followed exclusively by float32 frames, `convert-f32-payload 0.5 FRAMES CHANNELS PREFIX_BYTES` preserves the prefix verbatim. Check the original file layout independently.
+
+Rust callers can use `convert::i16` or `convert::f32` with 50 basis points. Use `decode` and `Indexed::open` for all formats, or `decode_lossless` and `unpack-lossless` for strict BPS1 input. Check `loss_basis_points()` on an index to inspect provenance. Neither a loss setting nor a filename extension is needed to read the output.
 
 ## Compress and verify
 
@@ -55,12 +71,12 @@ Hints affect compression efficiency. Every valid layout preserves all bits inclu
 
 ## Optional bounded loss for i16 signals
 
-Use BPL1 for disposable waveform copies when an explicit error budget is acceptable. Keep originals and training archives lossless. The default BPS1 commands reject BPL1. Neither format encrypts data.
+Use BPL1 for disposable waveform copies when an explicit error budget is acceptable. Keep source archives lossless when exact reproduction matters. From v0.3, decode and indexed reads detect the format automatically. Neither format encrypts data.
 
 ```sh
 # Two signed little-endian i16 channels, at most 1% centered RMS error
 biosignal-codec pack-lossy-i16 2 1 < samples.i16 > preview.bpl
-biosignal-codec unpack-lossy < preview.bpl > reconstructed.i16
+biosignal-codec unpack < preview.bpl > reconstructed.i16
 # Disable splines and allow at most 0.5% error
 biosignal-codec quantize-i16 2 0.5 < samples.i16 > quantized.bpl
 cargo run --release --example lossy

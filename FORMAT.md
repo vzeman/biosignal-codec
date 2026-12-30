@@ -28,7 +28,7 @@ Run `biosignal-codec windows FILE`. After a successful verification the process 
 ## Optional BPL1 waveform format
 
 BPL1 accepts complete interleaved frames of signed little-endian i16 samples.
-Use separate loss-aware readers. A BPS1 decoder rejects this magic.
+The universal decoder detects this magic. Strict BPS1 readers reject it.
 
 * The first seven bytes are ASCII BPL1, one channel count (1–255), and a
   little-endian u16 loss limit in basis points (0–10000). Follow with
@@ -71,3 +71,19 @@ The CLI uses percentage units for `pack-lossy-i16 CHANNELS LOSS_PERCENT`
 and `quantize-i16 CHANNELS LOSS_PERCENT` (without splines).
 `unpack-lossy` decodes BPL1. `windows-lossy FILE` follows the persistent
 reader protocol with the reconstructed byte count and digest.
+
+## BPF1 float32 conversion
+
+The BPL1 header layout uses magic BPF1 instead, with SHA-256 over the
+first seven bytes including the magic. Blocks and trailer follow BPS1 with
+width 4 and the declared channel count. Only modes 0–2 are supported.
+An optional verbatim first block carries an exact application prefix of
+up to 1 MiB. Decoding simply concatenates decoded blocks, including the
+prefix. No container interpretation is needed to decode.
+
+The encoder rounds each finite channel to a power-of-two grid within a
+block. It measures the squared error of the reconstructed float32 values
+against the centered energy in float64 and falls back to original floats
+when the bound fails. Constant channels and channels containing any
+nonfinite value are copied intact. The trailer authenticates no origin.
+It checks reconstructed bytes including the prefix.

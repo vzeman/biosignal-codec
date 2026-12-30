@@ -38,6 +38,10 @@ fn main() -> io::Result<()> {
                 input, out, c.parse().unwrap_or(0), basis_points(percent)?, op == "pack-lossy-i16",
             )
         }
+        [op,percent] if op=="convert-i16"=>biosignal_codec::convert::i16(input,out,basis_points(percent)?),
+        [op,percent,frames,ch,offset] if op=="convert-f32-payload"=>biosignal_codec::convert::f32_payload(input,out,basis_points(percent)?,frames.parse().unwrap_or(0),ch.parse().unwrap_or(0),offset.parse().unwrap_or(0)),
+        [op,percent,frames] if op=="convert-f32"=>biosignal_codec::convert::f32(input,out,basis_points(percent)?,frames.parse().unwrap_or(0)),
+        [op] if op=="unpack-lossless"=>biosignal_codec::decode_lossless(input,out),
         [op] if op == "unpack-lossy" => biosignal_codec::lossy::decode(input, out),
         [op] if op == "unpack" => biosignal_codec::decode(input, out),
         [op, path] if op == "windows" || op == "windows-lossy" => {
@@ -69,7 +73,7 @@ fn main() -> io::Result<()> {
             Ok(())
         }
         _ => Err(io::Error::other(
-            "usage: biosignal-codec pack WIDTH CHANNELS | unpack | windows FILE | pack-lossy-i16 CHANNELS LOSS_PERCENT | quantize-i16 CHANNELS LOSS_PERCENT | unpack-lossy | windows-lossy FILE",
+            "usage: biosignal-codec pack WIDTH CHANNELS | convert-i16 LOSS_PERCENT | convert-f32 LOSS_PERCENT FRAMES | convert-f32-payload LOSS_PERCENT FRAMES CHANNELS PREFIX_BYTES | unpack-lossless | unpack | windows FILE | pack-lossy-i16 CHANNELS LOSS_PERCENT | quantize-i16 CHANNELS LOSS_PERCENT | unpack-lossy | windows-lossy FILE",
         )),
     }
 }

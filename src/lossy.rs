@@ -4,12 +4,15 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
 
 pub(crate) fn header(input: &mut impl Read) -> io::Result<(usize, u16)> {
+    typed_header(input, b"BPL1")
+}
+pub(crate) fn typed_header(input: &mut impl Read, magic: &[u8; 4]) -> io::Result<(usize, u16)> {
     let mut h = [0; 7];
     let mut digest = [0; 32];
     input.read_exact(&mut h)?;
     input.read_exact(&mut digest)?;
     let limit = u16::from_le_bytes([h[5], h[6]]);
-    if &h[..4] != b"BPL1" || h[4] == 0 || limit > 10000 || Sha256::digest(h)[..] != digest {
+    if &h[..4] != magic || h[4] == 0 || limit > 10000 || Sha256::digest(h)[..] != digest {
         return Err(bad());
     }
     Ok((h[4] as usize, limit))

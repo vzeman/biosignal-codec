@@ -1,4 +1,5 @@
 //! BPS1: bounded, lossless, independently coded blocks, with a SHA-256 trailer.
+pub mod convert;
 pub mod lossy;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
@@ -148,7 +149,7 @@ fn block(
         return Ok(None);
     }
     let m = size(&mut input)?;
-    if (lossy && !n.is_multiple_of(2 * ch)) || m == 0 || m > n || n > BLOCK {
+    if (lossy && w == 2 && !n.is_multiple_of(w * ch)) || m == 0 || m > n || n > BLOCK {
         return Err(bad());
     }
     let mut tag = [0];
@@ -159,7 +160,7 @@ fn block(
         0 if m == n => buf,
         1 => zstd(&buf, n, false)?,
         2 => transform(&zstd(&buf, n, false)?, w, ch, true),
-        3 if lossy => lossy::restore(&buf, n, ch)?,
+        3 if lossy && w == 2 => lossy::restore(&buf, n, ch)?,
         _ => return Err(bad()),
     };
     Ok(Some(raw))
@@ -172,11 +173,39 @@ fn trailer(input: &mut impl Read, hash: Sha256) -> io::Result<[u8; 32]> {
     }
     Ok(expected)
 }
-/// Discard all output on error. The final checksum covers the original bytes.
+fn detect(mut input: impl Read) -> io::Result<((usize, usize), Option<u16>)> {
+    let mut magic = [0; 4];
+    input.read_exact(&mut magic)?;
+    let mut full = magic.as_slice().chain(input);
+    match &magic {
+        b"BPS1" => Ok((header(&mut full)?, None)),
+        b"BPL1" | b"BPF1" => {
+            let (ch, bp) = lossy::typed_header(&mut full, &magic)?;
+            Ok(((if &magic == b"BPL1" { 2 } else { 4 }, ch), Some(bp)))
+        }
+        _ => Err(bad()),
+    }
+}
+/// Detect the format automatically. The checksum covers decoded bytes.
+/// Discard all output on error.
 pub fn decode(mut input: impl Read, mut out: impl Write) -> io::Result<()> {
+    let ((w, ch), loss) = detect(&mut input)?;
+    restore_stream(input, &mut out, w, ch, loss.is_some())
+}
+/// Require lossless BPS1.
+pub fn decode_lossless(mut input: impl Read, out: impl Write) -> io::Result<()> {
     let (w, ch) = header(&mut input)?;
+    restore_stream(input, out, w, ch, false)
+}
+fn restore_stream(
+    mut input: impl Read,
+    mut out: impl Write,
+    w: usize,
+    ch: usize,
+    lossy: bool,
+) -> io::Result<()> {
     let mut hash = Sha256::new();
-    while let Some(raw) = block(&mut input, w, ch, false)? {
+    while let Some(raw) = block(&mut input, w, ch, lossy)? {
         hash.update(&raw);
         out.write_all(&raw)?;
     }
@@ -213,12 +242,11 @@ impl<R: Read + Seek> Indexed<R> {
     }
     fn scan(mut source: R, lossy: bool) -> io::Result<Self> {
         source.rewind()?;
-        let (layout, loss) = if lossy {
-            let (ch, limit) = lossy::header(&mut source)?;
-            ((2, ch), Some(limit))
-        } else {
-            (header(&mut source)?, None)
-        };
+        let (layout, loss) = detect(&mut source)?;
+        if lossy && (loss.is_none() || layout.0 != 2) {
+            return Err(bad());
+        }
+        let lossy = loss.is_some();
         let mut hash = Sha256::new();
         let mut entries = Vec::new();
         let mut size = 0u64;

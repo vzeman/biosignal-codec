@@ -102,8 +102,11 @@ fn spline_and_index() {
 #[test]
 fn framing() {
     let x = pack(&[12, 13, 14], 1, 100, true);
-    assert!(biosignal_codec::decode(&x[..], std::io::sink()).is_err());
-    assert!(Indexed::open(Cursor::new(&x)).is_err());
+    assert!(biosignal_codec::decode_lossless(&x[..], std::io::sink()).is_err());
+    assert_eq!(
+        Indexed::open(Cursor::new(&x)).unwrap().loss_basis_points(),
+        Some(100)
+    );
     for i in [0, 4, 5, 9, 38, 39, 47, x.len() - 1] {
         let mut v = x.clone();
         v[i] ^= 1;
