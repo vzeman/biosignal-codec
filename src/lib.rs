@@ -1,4 +1,5 @@
 //! BPS1: bounded, lossless, independently coded blocks, with a SHA-256 trailer.
+pub mod lossy;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
 const BLOCK: usize = 1024 * 1024;
@@ -9,7 +10,10 @@ extern "C" {
     fn ZSTD_isError(code: usize) -> u32;
 }
 fn bad() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, "invalid BPS1 stream or layout")
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "invalid signal stream or layout",
+    )
 }
 fn zstd(src: &[u8], len: usize, compress: bool) -> io::Result<Vec<u8>> {
     let mut out = vec![0; len];
@@ -75,6 +79,16 @@ fn transform(src: &[u8], w: usize, ch: usize, reverse: bool) -> Vec<u8> {
     }
     out
 }
+fn best(raw: &[u8], w: usize, ch: usize) -> io::Result<(u8, Vec<u8>)> {
+    let n = raw.len();
+    let plain = zstd(raw, n + 65536, true)?;
+    let delta = zstd(&transform(raw, w, ch, false), n + 65536, true)?;
+    let (tag, data) = [(0u8, raw), (1, &plain[..]), (2, &delta[..])]
+        .into_iter()
+        .min_by_key(|x| x.1.len())
+        .unwrap();
+    Ok((tag, data.to_vec()))
+}
 /// Write a BPS1 stream. Width is bytes per word (1–8), channels is the
 /// interleaved channel count (1–255). Use (1, 1) for unstructured bytes.
 pub fn encode(mut input: impl Read, mut out: impl Write, w: usize, ch: usize) -> io::Result<()> {
@@ -98,16 +112,11 @@ pub fn encode(mut input: impl Read, mut out: impl Write, w: usize, ch: usize) ->
         }
         let raw = &buf[..n];
         hash.update(raw);
-        let plain = zstd(raw, n + 65536, true)?;
-        let delta = zstd(&transform(raw, w, ch, false), n + 65536, true)?;
-        let (tag, data) = [(0u8, raw), (1, &plain[..]), (2, &delta[..])]
-            .into_iter()
-            .min_by_key(|x| x.1.len())
-            .unwrap();
+        let (tag, data) = best(raw, w, ch)?;
         out.write_all(&(n as u32).to_le_bytes())?;
         out.write_all(&(data.len() as u32).to_le_bytes())?;
         out.write_all(&[tag])?;
-        out.write_all(data)?;
+        out.write_all(&data)?;
     }
     out.write_all(&0u32.to_le_bytes())?;
     out.write_all(&hash.finalize())?;
@@ -128,13 +137,18 @@ fn header(input: &mut impl Read) -> io::Result<(usize, usize)> {
     layout(w, ch)?;
     Ok((w, ch))
 }
-fn block(mut input: &mut impl Read, w: usize, ch: usize) -> io::Result<Option<Vec<u8>>> {
+fn block(
+    mut input: &mut impl Read,
+    w: usize,
+    ch: usize,
+    lossy: bool,
+) -> io::Result<Option<Vec<u8>>> {
     let n = size(&mut input)?;
     if n == 0 {
         return Ok(None);
     }
     let m = size(&mut input)?;
-    if m == 0 || m > n || n > BLOCK {
+    if (lossy && !n.is_multiple_of(2 * ch)) || m == 0 || m > n || n > BLOCK {
         return Err(bad());
     }
     let mut tag = [0];
@@ -145,6 +159,7 @@ fn block(mut input: &mut impl Read, w: usize, ch: usize) -> io::Result<Option<Ve
         0 if m == n => buf,
         1 => zstd(&buf, n, false)?,
         2 => transform(&zstd(&buf, n, false)?, w, ch, true),
+        3 if lossy => lossy::restore(&buf, n, ch)?,
         _ => return Err(bad()),
     };
     Ok(Some(raw))
@@ -161,7 +176,7 @@ fn trailer(input: &mut impl Read, hash: Sha256) -> io::Result<[u8; 32]> {
 pub fn decode(mut input: impl Read, mut out: impl Write) -> io::Result<()> {
     let (w, ch) = header(&mut input)?;
     let mut hash = Sha256::new();
-    while let Some(raw) = block(&mut input, w, ch)? {
+    while let Some(raw) = block(&mut input, w, ch, false)? {
         hash.update(&raw);
         out.write_all(&raw)?;
     }
@@ -181,19 +196,35 @@ pub struct Indexed<R> {
     size: u64,
     hash: [u8; 32],
     layout: (usize, usize),
+    loss: Option<u16>,
     cache: Option<(usize, Vec<u8>)>,
 }
 impl<R: Read + Seek> Indexed<R> {
     /// Scan and verify the whole stream once, without extracting a temporary file.
-    pub fn open(mut source: R) -> io::Result<Self> {
+    pub fn open(source: R) -> io::Result<Self> {
+        Self::scan(source, false)
+    }
+    /// Open an explicitly lossy BPL1 recording. The digest identifies reconstructed bytes.
+    pub fn open_lossy(source: R) -> io::Result<Self> {
+        Self::scan(source, true)
+    }
+    pub fn loss_basis_points(&self) -> Option<u16> {
+        self.loss
+    }
+    fn scan(mut source: R, lossy: bool) -> io::Result<Self> {
         source.rewind()?;
-        let layout = header(&mut source)?;
+        let (layout, loss) = if lossy {
+            let (ch, limit) = lossy::header(&mut source)?;
+            ((2, ch), Some(limit))
+        } else {
+            (header(&mut source)?, None)
+        };
         let mut hash = Sha256::new();
         let mut entries = Vec::new();
         let mut size = 0u64;
         loop {
             let offset = source.stream_position()?;
-            let Some(data) = block(&mut source, layout.0, layout.1)? else {
+            let Some(data) = block(&mut source, layout.0, layout.1, lossy)? else {
                 break;
             };
             entries.push(Entry {
@@ -211,10 +242,11 @@ impl<R: Read + Seek> Indexed<R> {
             size,
             hash,
             layout,
+            loss,
             cache: None,
         })
     }
-    /// SHA-256 of the original bytes for comparison to a trusted manifest.
+    /// SHA-256 of decoded bytes. Only lossless streams reproduce the original.
     pub fn sha256(&self) -> [u8; 32] {
         self.hash
     }
@@ -231,8 +263,13 @@ impl<R: Read + Seek> Indexed<R> {
             let entry = &self.entries[i];
             if self.cache.as_ref().map(|x| x.0) != Some(i) {
                 self.source.seek(SeekFrom::Start(entry.offset))?;
-                let data =
-                    block(&mut self.source, self.layout.0, self.layout.1)?.ok_or_else(bad)?;
+                let data = block(
+                    &mut self.source,
+                    self.layout.0,
+                    self.layout.1,
+                    self.loss.is_some(),
+                )?
+                .ok_or_else(bad)?;
                 if Sha256::digest(&data)[..] != entry.digest {
                     return Err(bad());
                 }

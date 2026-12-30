@@ -1,0 +1,9 @@
+{"dataset": "wrist", "group": "all", "files": 3, "limit": 1, "raw": 13486170, "bps": 8037103, "quant": 2745547, "bpl": 2734085, "worst_percent": 0.9937842644017063, "peak_counts": 346, "modes": [0, 219, 6]}
+{"dataset": "wrist", "group": "ecg", "files": 3, "limit": 1, "raw": 899078, "bps": 626792, "quant": 212989, "bpl": 212989, "worst_percent": 0.9778546368620316, "peak_counts": 110, "modes": [0, 3, 0]}
+{"dataset": "wrist", "group": "ppg", "files": 3, "limit": 1, "raw": 899078, "bps": 579441, "quant": 156431, "bpl": 156431, "worst_percent": 0.980227304052921, "peak_counts": 133, "modes": [0, 3, 0]}
+{"dataset": "wrist", "group": "gyro", "files": 3, "limit": 1, "raw": 2697234, "bps": 1647836, "quant": 412187, "bpl": 412187, "worst_percent": 0.982233138874126, "peak_counts": 160, "modes": [0, 9, 0]}
+{"dataset": "wrist", "group": "accel", "files": 3, "limit": 1, "raw": 2697234, "bps": 1690577, "quant": 510472, "bpl": 510472, "worst_percent": 0.9825365878493776, "peak_counts": 130, "modes": [0, 9, 0]}
+{"dataset": "ltaf", "group": "all", "files": 3, "limit": 1, "raw": 121282560, "bps": 37138077, "quant": 36446983, "bpl": 36446983, "worst_percent": 0.9975875533634531, "peak_counts": 1, "modes": [221, 13, 0]}
+{"dataset": "ephnogram", "group": "all", "files": 3, "limit": 1, "raw": 116160000, "bps": 23530919, "quant": 12662440, "bpl": 11249055, "worst_percent": 0.9912868151975359, "peak_counts": 297, "modes": [4, 146, 72]}
+{"dataset": "ephnogram", "group": "ecg", "files": 3, "limit": 1, "raw": 58080000, "bps": 10103201, "quant": 4360378, "bpl": 3126313, "worst_percent": 0.9837979574038869, "peak_counts": 202, "modes": [0, 26, 31]}
+{"dataset": "ephnogram", "group": "pcg", "files": 3, "limit": 1, "raw": 58080000, "bps": 13201073, "quant": 8199807, "bpl": 8137191, "worst_percent": 0.9904658772236504, "peak_counts": 250, "modes": [2, 52, 3]}

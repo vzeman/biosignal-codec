@@ -24,3 +24,50 @@ The reference encoder rounds block capacity down to a whole number of frames. It
 ## Persistent reader
 
 Run `biosignal-codec windows FILE`. After a successful verification the process writes one ASCII line with original byte count, a space, lowercase SHA-256 hex and newline. Send a decimal byte offset, space, decimal length and newline on standard input. Read exactly that many binary bytes on standard output before sending another request. A request can span blocks and is limited to 16 MiB. Close stdin when finished. An invalid request terminates the process with a nonzero exit. Never mix diagnostic output from stderr into stdout.
+
+## Optional BPL1 waveform format
+
+BPL1 accepts complete interleaved frames of signed little-endian i16 samples.
+Use separate loss-aware readers. A BPS1 decoder rejects this magic.
+
+* The first seven bytes are ASCII BPL1, one channel count (1–255), and a
+  little-endian u16 loss limit in basis points (0–10000). Follow with
+  the raw 32-byte SHA-256 of those seven bytes.
+* Use the BPS1 block framing and limits with implicit width 2. N must be
+  divisible by twice the channel count. Methods 0–2 are exact. Method 3
+  stores one substream per channel in order, consuming M bytes exactly.
+* Each substream starts with knot spacing S (u16, 1–256), quantizer step Q
+  (u16, 1–65535), and compressed length (u32). Decode this many bytes as
+  Zstandard, reversing the BPS1 predictor with width 2 and one channel.
+  For F frames require exactly 2 × (1 + ceil((F−1)/S)) decoded bytes.
+* Interpret each knot as signed i16. Its location is min(index × S, F−1).
+  Multiply values by Q, interpolate linearly between consecutive locations
+  using their actual distance, round nearest with ties away from zero,
+  and saturate to [−32767,32767]. At S=1 the code −32768 passes through
+  unchanged. Reinterleave channels in the original order.
+* A zero N and SHA-256 of all reconstructed bytes end the stream.
+  Reject trailing bytes. These checksums do not authenticate a sender.
+  The error bound is checked at encoding and requires the original signal
+  for independent verification.
+
+The encoder divides input into the largest whole frames fitting 1 MiB.
+For each channel and block exclude missing values (−32768), preserving
+their positions and disabling splines when any are present. For n valid
+samples define E = n × sum(x²) − sum(x)². With basis-point limit b and
+sample errors d, the encoder checks both inequalities with integer arithmetic.
+
+    n × sum(d²) × 10000² ≤ E × b²
+    n² × max(d²) × 10000² ≤ 16 × E × b²
+
+Zero variance permits only exact reconstruction. An empty set of valid
+samples is preserved. The encoder tries quantization and linear splines
+at a selection of spacings and steps, keeping the smallest tested payload
+within bounds. As a fallback the original block is coded by methods 0–2.
+The BPL1 header adds 33 bytes compared with BPS1. Per-channel selection
+can change when benchmarking extracted channels because frame size sets
+block boundaries.
+
+The CLI uses percentage units for `pack-lossy-i16 CHANNELS LOSS_PERCENT`
+and `quantize-i16 CHANNELS LOSS_PERCENT` (without splines).
+`unpack-lossy` decodes BPL1. `windows-lossy FILE` follows the persistent
+reader protocol with the reconstructed byte count and digest.

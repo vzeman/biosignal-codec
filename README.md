@@ -3,7 +3,7 @@
 [![Tests](https://github.com/vzeman/biosignal-codec/actions/workflows/test.yml/badge.svg)](https://github.com/vzeman/biosignal-codec/actions/workflows/test.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A lossless Rust library and command-line tool for multichannel sensor recordings. Compress raw interleaved samples, restore the original bytes, or open a recording once and read windows for training from Rust or Python.
+A Rust library and command-line tool for multichannel sensor recordings. Compress raw interleaved samples, restore the original bytes, or open a recording once and read windows for training from Rust or Python.
 
 Across **177 waveform files** from two PhysioNet collections, BPS1 reduced 24.52 GB to 7.68 GB. Every decoded recording matched its original bytes and the release SHA-256 manifest.
 
@@ -29,7 +29,7 @@ python3 examples/windows.py
 Include the library in another Rust project with this entry under `[dependencies]`.
 
 ```toml
-biosignal-codec = { git = "https://github.com/vzeman/biosignal-codec", tag = "v0.1.0" }
+biosignal-codec = { git = "https://github.com/vzeman/biosignal-codec", tag = "v0.2.0" }
 ```
 
 ## Compress and verify
@@ -52,6 +52,54 @@ Keep the original until the command succeeds and backups are in place. The decod
 | Text, unfamiliar headers, arbitrary bytes | 1 | 1 |
 
 Hints affect compression efficiency. Every valid layout preserves all bits including floating-point representations, padding and missing-value codes. Formats with separate headers, gain factors, timestamps or metadata still need their normal readers. Already compressed archives may grow slightly.
+
+## Optional bounded loss for i16 signals
+
+Use BPL1 for disposable waveform copies when an explicit error budget is acceptable. Keep originals and training archives lossless. The default BPS1 commands reject BPL1. Neither format encrypts data.
+
+```sh
+# Two signed little-endian i16 channels, at most 1% centered RMS error
+biosignal-codec pack-lossy-i16 2 1 < samples.i16 > preview.bpl
+biosignal-codec unpack-lossy < preview.bpl > reconstructed.i16
+# Disable splines and allow at most 0.5% error
+biosignal-codec quantize-i16 2 0.5 < samples.i16 > quantized.bpl
+cargo run --release --example lossy
+```
+
+The last argument is **loss percent**, from 0 to 100 in steps of 0.01. In Rust, [lossy::encode](src/lossy.rs) takes basis points, so 100 means 1%. Use [Indexed::open_lossy](examples/lossy.rs) or `windows-lossy FILE` for random access. The checksum identifies reconstructed bytes.
+
+For each channel within each block, the error is the RMS difference divided by the original signal’s population standard deviation. At 1%, RMS error cannot exceed 0.01 standard deviations, and absolute error at any sample cannot exceed 0.04 standard deviations. Constant channels and the −32768 missing code are preserved exactly. The encoder tries sample quantization, piecewise linear splines and exact coding. Only candidates passing both checks can win. See [format details](FORMAT.md#optional-bpl1-waveform-format).
+
+This is a waveform error bound. It gives no guarantee about diagnostic accuracy, individual peaks, or performance on short windows. Keep metadata, event labels, timestamps, packed samples, floating-point data and container headers out of the lossy path. Do not repeatedly recompress reconstructed signals, as errors can accumulate.
+
+### Measured 1% loss limit
+
+Nine complete signed i16 waveform files, three per collection. Decimal MB. Savings use the current lossless BPS1 size as the denominator. The rounding-only column disables splines. The last column is the highest measured centered RMS error over all channels and blocks.
+
+| Source | Raw MB | BPS1 MB | Rounding only MB | BPL1 MB | Extra saved | Worst error |
+|---|---:|---:|---:|---:|---:|---:|
+| [Wrist exercise](https://physionet.org/content/wrist/1.0.0/) | 13.486 | 8.037 | 2.746 | 2.734 | 66.0% | 0.994% |
+| [Long Term AF](https://physionet.org/content/ltafdb/1.0.0/) | 121.283 | 37.138 | 36.447 | 36.447 | 1.9% | 0.998% |
+| [EPHNOGRAM](https://physionet.org/content/ephnogram/1.0.0/) | 116.160 | 23.531 | 12.662 | 11.249 | 52.2% | 0.991% |
+| **Total** | **250.929** | **68.706** | **51.855** | **50.430** | **26.6%** | **0.998%** |
+
+The separate channel runs below reuse the same files. Do not add these rows to the totals. Counts are digital sample units, which vary by recording. Splines reduced the EPHNOGRAM ECG size by 28.3% relative to rounding alone. For long-term ECG 221 of 234 channel blocks remained exact. Savings depend strongly on sampling rate and amplitude resolution.
+
+| Extracted signal | BPS1 MB | BPL1 MB | Extra saved | Largest absolute error in counts |
+|---|---:|---:|---:|---:|
+| EPHNOGRAM ECG | 10.103 | 3.126 | 69.1% | 202 |
+| EPHNOGRAM heart sound | 13.201 | 8.137 | 38.4% | 250 |
+| Wrist study chest ECG | 0.627 | 0.213 | 66.0% | 110 |
+| Wrist PPG | 0.579 | 0.156 | 73.0% | 133 |
+| Wrist gyroscope | 1.648 | 0.412 | 75.0% | 160 |
+| Wrist low-noise acceleration | 1.691 | 0.510 | 69.8% | 130 |
+
+To reproduce with Python 3.11+ and NumPy, place the extracted release roots under `wrist/`, `ltaf/`, and `ephnogram/`. The [benchmark](benchmarks/lossy.py) reads the first three sorted WFDB headers per directory and accepts paired .dat or .dat.bps files. It decodes both variants and independently checks the bounds against original samples. The [aggregate results](benchmarks/lossy.jsonl) include byte counts and channel-block counts in the order exact mode, quantized samples, splines.
+
+```sh
+cargo build --locked --release
+python3 benchmarks/lossy.py /path/to/collections --loss 1
+```
 
 ## Training and random access
 

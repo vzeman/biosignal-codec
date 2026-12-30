@@ -5,3 +5,6 @@ __pycache__/
 *.wav
 *.edf
 .env
+
+*.bpl
+*.i16
