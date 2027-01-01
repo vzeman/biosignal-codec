@@ -43,7 +43,7 @@ fn interpolate(knots: &[i16], spacing: usize, step: i64, n: usize) -> Vec<i16> {
     out
 }
 
-fn channel(x: &[i16], limit: u16, splines: bool) -> io::Result<Vec<u8>> {
+fn channel(x: &[i16], limit: u16, splines: bool, search: bool) -> io::Result<Vec<u8>> {
     // Exclude the WFDB missing code from variance and preserve its locations.
     let mut n = 0i128;
     let mut sum = 0i128;
@@ -67,10 +67,15 @@ fn channel(x: &[i16], limit: u16, splines: bool) -> io::Result<Vec<u8>> {
         for factor in [2., 3.4] {
             steps.push((rms * factor).clamp(1., 65535.) as u16);
         }
+        if search {
+            let last = *steps.last().unwrap();
+            steps.extend([last.saturating_sub(1).max(1), last.saturating_add(1)]);
+            steps.sort_unstable();
+        }
         steps.dedup();
     }
     for spacing in [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64, 128, 256] {
-        if spacing > 1 && (spacing >= x.len() || allowed == 0 || missing || !splines) {
+        if spacing > 1 && (spacing >= x.len() || (allowed == 0 && !search) || missing || !splines) {
             break;
         }
         for &step in &steps {
@@ -115,7 +120,7 @@ fn channel(x: &[i16], limit: u16, splines: bool) -> io::Result<Vec<u8>> {
             }
         }
         // Avoid larger strides on signals that cannot tolerate the first decimation.
-        if spacing == 2 && winner[..2] == [1, 0] {
+        if !search && spacing == 2 && winner[..2] == [1, 0] {
             break;
         }
     }
@@ -166,14 +171,72 @@ pub fn encode(input: impl Read, out: impl Write, ch: usize, limit: u16) -> io::R
 
 /// Set splines to false to restrict the search to sample quantization and lossless blocks.
 pub fn encode_with_splines(
+    input: impl Read,
+    out: impl Write,
+    ch: usize,
+    limit: u16,
+    splines: bool,
+) -> io::Result<()> {
+    write_stream(input, out, ch, limit, splines, BLOCK, false)
+}
+/// Search more quantizers and compare a block against two independent halves.
+pub fn adaptive(
+    input: impl Read,
+    out: impl Write,
+    ch: usize,
+    limit: u16,
+    cap: usize,
+) -> io::Result<()> {
+    write_stream(input, out, ch, limit, true, cap, true)
+}
+fn candidate(
+    raw: &[u8],
+    ch: usize,
+    limit: u16,
+    splines: bool,
+    search: bool,
+) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    let n = raw.len();
+    let stride = 2 * ch;
+    let mut decoded = raw.to_vec();
+    let (mut tag, mut payload) = best(raw, 2, ch)?;
+    let mut alternative = Vec::new();
+    if limit > 0 {
+        for c in 0..ch {
+            let x: Vec<_> = raw
+                .chunks_exact(stride)
+                .map(|f| i16::from_le_bytes([f[2 * c], f[2 * c + 1]]))
+                .collect();
+            alternative.extend(channel(&x, limit, splines, search)?);
+            if alternative.len() >= payload.len() {
+                break;
+            }
+        }
+        if alternative.len() < payload.len() {
+            tag = 3;
+            payload = alternative;
+            decoded = restore(&payload, n, ch)?;
+        }
+    }
+
+    let mut framed = Vec::with_capacity(payload.len() + 9);
+    framed.extend((n as u32).to_le_bytes());
+    framed.extend((payload.len() as u32).to_le_bytes());
+    framed.push(tag);
+    framed.extend(payload);
+    Ok((framed, decoded))
+}
+fn write_stream(
     mut input: impl Read,
     mut out: impl Write,
     ch: usize,
     limit: u16,
     splines: bool,
+    cap: usize,
+    search: bool,
 ) -> io::Result<()> {
     let stride = layout(2, ch)?;
-    if limit > 10000 {
+    if !(stride..=BLOCK).contains(&cap) || limit > 10000 {
         return Err(bad());
     }
     let mut h = b"BPL1".to_vec();
@@ -182,7 +245,7 @@ pub fn encode_with_splines(
     out.write_all(&h)?;
     out.write_all(&Sha256::digest(h))?;
     let mut hash = Sha256::new();
-    let cap = BLOCK / stride * stride;
+    let cap = cap / stride * stride;
     let mut raw = Vec::with_capacity(cap);
     loop {
         raw.clear();
@@ -194,30 +257,20 @@ pub fn encode_with_splines(
         if !n.is_multiple_of(stride) {
             return Err(bad());
         }
-        let (mut tag, mut payload) = best(&raw, 2, ch)?;
-        let mut alternative = Vec::new();
-        if limit > 0 {
-            for c in 0..ch {
-                let x: Vec<_> = raw
-                    .chunks_exact(stride)
-                    .map(|f| i16::from_le_bytes([f[2 * c], f[2 * c + 1]]))
-                    .collect();
-                alternative.extend(channel(&x, limit, splines)?);
-                if alternative.len() >= payload.len() {
-                    break;
-                }
-            }
-            if alternative.len() < payload.len() {
-                tag = 3;
-                payload = alternative;
-                raw = restore(&payload, n, ch)?;
+
+        let mut winner = candidate(&raw, ch, limit, splines, search)?;
+        if search && n >= 4096 * stride {
+            let mid = n / stride / 2 * stride;
+            let mut left = candidate(&raw[..mid], ch, limit, splines, true)?;
+            let right = candidate(&raw[mid..], ch, limit, splines, true)?;
+            if left.0.len() + right.0.len() < winner.0.len() {
+                left.0.extend(right.0);
+                left.1.extend(right.1);
+                winner = left;
             }
         }
-        hash.update(&raw);
-        out.write_all(&(n as u32).to_le_bytes())?;
-        out.write_all(&(payload.len() as u32).to_le_bytes())?;
-        out.write_all(&[tag])?;
-        out.write_all(&payload)?;
+        hash.update(&winner.1);
+        out.write_all(&winner.0)?;
     }
     out.write_all(&0u32.to_le_bytes())?;
     out.write_all(&hash.finalize())?;
@@ -228,7 +281,7 @@ pub fn encode_with_splines(
 pub fn decode(mut input: impl Read, mut out: impl Write) -> io::Result<()> {
     let (ch, _) = header(&mut input)?;
     let mut hash = Sha256::new();
-    while let Some(data) = block(&mut input, 2, ch, true)? {
+    while let Some(data) = block(&mut input, 2, ch, super::Kind::Lossy)? {
         hash.update(&data);
         out.write_all(&data)?;
     }

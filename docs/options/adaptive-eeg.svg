@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="336" viewBox="0 0 900 336" role="img" aria-labelledby="title desc">
+<title id="title">Lossless EEG block selection and reconstruction</title>
+<desc id="desc">The adaptive profile compares the original block with new channel orders and a split. Packed adds Rice as a candidate. The smallest representation is decoded in the original channel order.</desc>
+<rect width="900" height="336" rx="14" fill="#f3f6fa"/>
+<g font-family="system-ui,sans-serif" fill="#152744">
+<text x="26" y="35" font-size="21" font-weight="700">One EEG block · choose by actual stored bytes</text>
+<g fill="#fff" stroke="#bccad8"><rect x="25" y="56" width="254" height="130" rx="10"/><rect x="295" y="56" width="290" height="130" rx="10"/><rect x="601" y="56" width="274" height="130" rx="10"/></g>
+<g font-size="17" font-weight="600"><text x="42" y="83">Global · baseline</text><text x="311" y="83">Adaptive · add candidates</text><text x="617" y="83">Packed · add Rice</text></g>
+<g font-size="14"><text x="42" y="110">Predict from earlier channels</text><text x="42" y="133">and compress the residuals</text><text x="42" y="163" fill="#007469">[ one unsplit block ]</text>
+<text x="311" y="110">Refit without the initial offset</text><text x="311" y="133">Try a cut where slope changes</text><text x="311" y="163" fill="#007469">[ quiet ] [ higher activity ]</text>
+<text x="617" y="110">Choose k for each channel</text><text x="617" y="133">Store k low bits, then unary</text><text x="617" y="163" fill="#8b4406">Method 23 reader required</text></g>
+<path d="M150 186v16h590v-16M440 186v32" fill="none" stroke="#53718e" stroke-width="2"/>
+<rect x="25" y="218" width="850" height="94" rx="9" fill="#163453"/>
+<g fill="#fff" text-anchor="middle"><text x="450" y="248" font-size="17" font-weight="600">Keep the smallest complete candidate, including headers</text><text x="450" y="278" font-size="15">Decode residuals  →  undo prediction  →  integrate and restore channel order</text><text x="450" y="299" font-size="13" fill="#a2e3db">8 × 8 Arm NEON tiles or portable reconstruction · same waveform bytes</text></g>
+</g></svg>

@@ -8,9 +8,9 @@ import tempfile
 
 
 class Windows:
-    def __init__(self, path, expected, binary="biosignal-codec"):
+    def __init__(self, path, expected, binary="biosignal-codec", *, index=None):
         self.proc = subprocess.Popen(
-            [binary, "windows", str(path)],
+            [binary, "windows", str(path), *(index or ())],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
         )
@@ -35,6 +35,33 @@ class Windows:
         if len(data) != length:
             raise OSError("incomplete window")
         return data
+
+    def read_many(self, ranges):
+        """One request, in original batch order. Requires the updated CLI."""
+        ranges = list(ranges)
+        total = sum(n for _, n in ranges)
+        if not ranges:
+            return []
+        if (
+            len(ranges) > 4096
+            or total > 16 << 20
+            or any(
+                not (0 <= p <= self.size and 0 <= n <= self.size - p) for p, n in ranges
+            )
+        ):
+            raise ValueError("invalid batch")
+        line = ",".join(f"{p} {n}" for p, n in ranges)
+        self.proc.stdin.write((line + "\n").encode("ascii"))
+        self.proc.stdin.flush()
+        data = self.proc.stdout.read(total)
+        if len(data) != total:
+            raise OSError("incomplete batch")
+        result = []
+        start = 0
+        for _, n in ranges:
+            result.append(memoryview(data)[start : start + n])
+            start += n
+        return result
 
     def close(self):
         self.proc.stdin.close()

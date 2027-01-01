@@ -1,0 +1,5 @@
+cap,profile,encode_peak_bytes,decode_peak_bytes
+16384,tuned,4276224,2588672
+65536,adaptive,8765440,3063808
+65536,packed,9764864,2850816
+1048576,adaptive,20889600,7995392

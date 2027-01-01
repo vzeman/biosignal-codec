@@ -14,3 +14,5 @@ jobs:
       - run: cargo run --locked --release --example record
       - run: cargo build --locked --release
       - run: PATH="$PWD/target/release:$PATH" python3 examples/windows.py
+      - run: python3 -m pip install numpy scipy
+      - run: PATH="$PWD/target/release:$PATH" python3 tests/layers.py

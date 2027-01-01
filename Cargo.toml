@@ -9,3 +9,7 @@ keywords = ["biosignals", "compression", "ecg", "ppg", "zstd"]
 
 [dependencies]
 sha2 = "0.10.9"
+
+[features]
+# Benchmark and test the portable reconstruction path even on Arm.
+portable = []

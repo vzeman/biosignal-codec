@@ -9,6 +9,7 @@ struct Blocks<R> {
     data: Cursor<Vec<u8>>,
     w: usize,
     ch: usize,
+    kind: super::Kind,
     hash: Option<Sha256>,
 }
 impl<R: Read> Read for Blocks<R> {
@@ -20,7 +21,7 @@ impl<R: Read> Read for Blocks<R> {
             let Some(hash) = &mut self.hash else {
                 return Ok(0);
             };
-            if let Some(data) = block(&mut self.source, self.w, self.ch, false)? {
+            if let Some(data) = block(&mut self.source, self.w, self.ch, self.kind)? {
                 hash.update(&data);
                 self.data = Cursor::new(data);
             } else {
@@ -41,6 +42,7 @@ fn source<R: Read>(mut source: R, width: usize) -> io::Result<Blocks<R>> {
         data: Cursor::default(),
         w,
         ch,
+        kind: super::Kind::Legacy,
         hash: Some(Sha256::new()),
     })
 }
@@ -78,7 +80,11 @@ fn quantize(raw: &mut [u8], ch: usize, limit: u16) {
                 .zip(&y)
                 .map(|(a, b)| (a - f64::from(*b)).powi(2))
                 .sum::<f64>();
-            if err <= budget * 0.999999 {
+            if err <= budget * 0.999999
+                && x.iter()
+                    .zip(&y)
+                    .all(|(a, b)| b.is_finite() && (a - f64::from(*b)).powi(2) * n <= 16. * budget)
+            {
                 for (p, v) in raw.chunks_exact_mut(4 * ch).zip(y) {
                     p[c * 4..c * 4 + 4].copy_from_slice(&v.to_le_bytes())
                 }
@@ -149,10 +155,22 @@ fn floats(
         if !raw.len().is_multiple_of(stride) {
             return Err(bad());
         }
+        let (mut tag, mut data) = best(&raw, 4, ch)?;
         if limit > 0 {
-            quantize(&mut raw, ch, limit)
+            let original = raw.clone();
+            for bp in [limit, limit / 2] {
+                if bp == 0 {
+                    continue;
+                }
+                let mut trial = original.clone();
+                quantize(&mut trial, ch, bp);
+                let candidate = best(&trial, 4, ch)?;
+                if candidate.1.len() < data.len() {
+                    (tag, data) = candidate;
+                    raw = trial;
+                }
+            }
         }
-        let (tag, data) = best(&raw, 4, ch)?;
         hash.update(&raw);
         out.write_all(&(raw.len() as u32).to_le_bytes())?;
         out.write_all(&(data.len() as u32).to_le_bytes())?;
@@ -162,4 +180,58 @@ fn floats(
     out.write_all(&0u32.to_le_bytes())?;
     out.write_all(&hash.finalize())?;
     out.flush()
+}
+
+/// Reblock verified exact streams without interpreting sample types.
+/// Publish output only on success. Lossy inputs are deliberately rejected.
+pub fn repack(source: impl Read, out: impl Write, cap: usize, extended: bool) -> io::Result<()> {
+    let blocks = exact_blocks(source)?;
+    let (w, ch) = (blocks.w, blocks.ch);
+    super::encode_blocks(blocks, out, w, ch, cap, extended)
+}
+/// Repack verified two-byte BPS1 or BPX1 data. Discard output on error.
+pub fn repack_spatial(source: impl Read, out: impl Write, cap: usize) -> io::Result<()> {
+    repack_spatial_with(source, out, cap, super::SpatialMode::Standard)
+}
+/// Repack an exact two-byte stream with a specified spatial mode.
+pub fn repack_spatial_with(
+    source: impl Read,
+    out: impl Write,
+    cap: usize,
+    mode: super::SpatialMode,
+) -> io::Result<()> {
+    let blocks = exact_blocks(source)?;
+    if blocks.w != 2 {
+        return Err(bad());
+    }
+    let ch = blocks.ch;
+    super::encode_spatial_with(blocks, out, ch, cap, mode)
+}
+/// Stream a verified BPS1/BPX1 recording into a new trained upload.
+/// Discard all output on error, including a late digest mismatch.
+pub fn repack_upload(
+    source: impl Read,
+    out: impl Write,
+    cap: usize,
+    model: &crate::trained::Model,
+) -> io::Result<()> {
+    let blocks = exact_blocks(source)?;
+    if blocks.w != 2 || blocks.ch != model.channels() {
+        return Err(bad());
+    }
+    model.encode(blocks, out, cap, true)
+}
+fn exact_blocks<R: Read>(mut source: R) -> io::Result<Blocks<R>> {
+    let ((w, ch), loss, kind) = super::detect(&mut source)?;
+    if loss.is_some() {
+        return Err(bad());
+    }
+    Ok(Blocks {
+        source,
+        data: Cursor::default(),
+        w,
+        ch,
+        kind,
+        hash: Some(Sha256::new()),
+    })
 }

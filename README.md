@@ -5,6 +5,26 @@
 
 A Rust library and command-line tool for multichannel sensor recordings. Compress raw interleaved samples, restore the original bytes, or open a recording once and read windows for training from Rust or Python.
 
+**[Rust and CLI reference for every option](docs/usage.md)** · **[Training, migration and real-data benchmarks](docs/training.md)** · [64-channel EEG benchmarks](docs/eeg.md) · [Illustrated algorithm guide](docs/options.md) · [Wire format](FORMAT.md) · [Benchmark index and reproduction](benchmarks/README.md)
+
+Use `pack` for standard BPS1, `repack 65536` for a seekable BPS1 training copy of an existing lossless stream, or `pack-adaptive` for bounded i16 compression. The experimental BPX1 modes require the updated reader.
+
+For correlated 16-bit channels, [Rust spatial prediction](docs/eeg.md#native-rust-spatial-prediction) reduced lossless size by **22.4%** versus standard BPS1 on nine 64-channel EEG recordings. Use `pack-spatial 64 1048576` on interleaved i16 samples or `repack-spatial 1048576` on an existing two-byte lossless stream. Both write BPX1 and require a method 7 reader. The default writer remains BPS1.
+
+For slightly smaller lossless files with the same method 7 decoder, append `tuned` to either spatial command. On these EEG recordings it saved another 3.10% with 1 MiB blocks. See [Rust profile measurements and compatibility](docs/eeg.md#rust-encoder-profiles) before using `search` or `ordered`.
+
+For offline compression, [additional spatial profiles](docs/eeg.md#additional-lossless-profiles) include `window` (method 7), `global` (method 8), and experimental temporal, wavelet and rANS modes. On the same EEG recordings, `window` saved 1.57% over `tuned` at 1 MiB with similar decode speed and nearly twice the encoding time.
+
+[Adaptive and packed EEG profiles](docs/eeg.md#adaptive-and-packed-spatial-profiles) add lossless block splitting and channel refitting. Use `adaptive` for method 8 compatibility. At 64 KiB, `packed` saved 4.34% over `global` with about 20% longer batch reads and may require a method 23 reader. For low-power recording, try [device encoding and cloud archiving](docs/eeg.md#device-encoding-and-cloud-archiving). At 64 KiB, `pack-spatial 64 65536 device` encoded 4.35× faster than `tuned` on the test Mac with 1.27% larger files. The optional `device-rice` profile needs a method 23 reader.
+
+[Offline training and shared uploads](docs/eeg.md#offline-training-and-shared-uploads) let the recorder reuse a model from a previous recording. On held-out EEG at 64 KiB, ordered uploads saved 4.06% in bytes and 12.3% in encoding time versus `device`. Use `pack-trained` for direct BPX1 compatibility or `pack-upload` with `expand-upload` in the cloud.
+
+[Eco recording](docs/eeg.md#eco-recording) groups residual bytes and chooses an electrode order offline. At 32 KiB it reduced upload size by 2.10% and encoding time by 18.5% versus ordered uploads on the same six EEG recordings. Eco requires a method 24 reader or a cloud export to BPS1.
+
+[Trained Huffman recording](docs/eeg.md#trained-huffman-recording) adds optional `table` and `table-ar` models. At 32 KiB, `table-ar` reduced upload size by 3.51% versus Eco with longer encode and decode times. Use `repack-upload` to change the model and block size on a phone or server.
+
+[Offline archive compression](docs/eeg.md#offline-archive-compression) tries up to 24 temporal lags per block. It saved 2.76% over 1 MiB Eco on six recordings, with about 10× the encoding time and 55% longer decoding. Keep Eco for acquisition and frequent reads. Archive is opt-in and requires a method 27 reader or legacy export.
+
 Across **177 waveform files** from two PhysioNet collections, BPS1 reduced 24.52 GB to 7.68 GB. Every decoded recording matched its original bytes and the release SHA-256 manifest.
 
 | Complete waveform collection | Files | Original | BPS1 | Ratio | Saved |
@@ -34,7 +54,7 @@ $$
 E = 100 \sqrt{\frac{\sum_i (\hat{x}_i - x_i)^2}{\sum_i (x_i - \bar{x})^2}}
 $$
 
-In this example, the RMS difference is 11.473 counts and the original standard deviation is 2,577.15 counts. The resulting **0.445%** passes the **0.5%** limit. A constant channel has no variation, so the encoder keeps it exact. The i16 encoder also checks the largest absolute deviation. Float32 conversion checks the RMS bound only.
+In this example, the RMS difference is 11.473 counts and the original standard deviation is 2,577.15 counts. The resulting **0.445%** passes the **0.5%** limit. A constant channel has no variation, so the encoder keeps it exact. The i16 encoder also checks the largest absolute deviation. The updated float32 encoder also checks peak error. Historical BPF1 encoders checked RMS alone.
 
 [Regenerate the figures](benchmarks/visuals.py) with `cargo build --release --locked` and `python3 benchmarks/visuals.py` from the repository root with NumPy and Matplotlib installed. The traces are synthetic. The comparison below uses published aggregate measurements.
 
@@ -53,7 +73,7 @@ python3 examples/windows.py
 Include the library in another Rust project with this entry under `[dependencies]`.
 
 ```toml
-biosignal-codec = { git = "https://github.com/vzeman/biosignal-codec", tag = "v0.3.0" }
+biosignal-codec = { git = "https://github.com/vzeman/biosignal-codec", branch = "main" }
 ```
 
 ## Convert a lossless recording
@@ -66,11 +86,11 @@ biosignal-codec unpack < smaller.bps > reconstructed.dat
 biosignal-codec windows smaller.bps
 ```
 
-For interleaved little-endian float32 recordings made with `pack 4 CHANNELS`, use `convert-f32 0.5 15360` to bound the error separately for each channel every 15,360 frames. At 512 Hz that covers 30 seconds. The limit is centered RMS error as a percentage of the original standard deviation within each block. It does not bound individual peaks or changes in model predictions. Smaller files are not guaranteed.
+For interleaved little-endian float32 recordings made with `pack 4 CHANNELS`, use `convert-f32 0.5 15360` to bound the error separately for each channel every 15,360 frames. At 512 Hz that covers 30 seconds. The limit is centered RMS error as a percentage of the original standard deviation within each block. The current encoder caps peak error at four times the allowed RMS error. Neither check guarantees model accuracy. Smaller files are not guaranteed.
 
 Both conversions read channels from BPS1 and reject previously lossy streams. The caller must know the sample type. Never apply waveform conversion directly to opaque files such as ZIP, labels, or WAV headers. For a known exact header followed exclusively by float32 frames, `convert-f32-payload 0.5 FRAMES CHANNELS PREFIX_BYTES` preserves the prefix verbatim. Check the original file layout independently.
 
-Rust callers can use `convert::i16` or `convert::f32` with 50 basis points. Use `decode` and `Indexed::open` for all formats, or `decode_lossless` and `unpack-lossless` for strict BPS1 input. Check `loss_basis_points()` on an index to inspect provenance. Neither a loss setting nor a filename extension is needed to read the output.
+Rust callers can use `convert::i16` or `convert::f32` with 50 basis points. Use `decode` for all formats. Expand BPT1 with `trained::expand` before using `Indexed::open`. Use `decode_lossless` and `unpack-lossless` for strict BPS1 input. Check `loss_basis_points()` on an index to inspect provenance. Neither a loss setting nor a filename extension is needed to read the output.
 
 ## Compress and verify
 
@@ -95,7 +115,7 @@ Hints affect compression efficiency. Every valid layout preserves all bits inclu
 
 ## Optional bounded loss for i16 signals
 
-Use BPL1 for disposable waveform copies when an explicit error budget is acceptable. Keep source archives lossless when exact reproduction matters. From v0.3, decode and indexed reads detect the format automatically. Neither format encrypts data.
+Use BPL1 for disposable waveform copies when an explicit error budget is acceptable. Keep source archives lossless when exact reproduction matters. From v0.3, decode and indexed reads detect the format automatically. None of these formats encrypts data.
 
 ```sh
 # Two signed little-endian i16 channels, at most 1% centered RMS error

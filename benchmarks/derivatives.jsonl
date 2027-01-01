@@ -1,0 +1,15 @@
+{"record": "ECGPCG0001.dat", "mode": "adaptive", "raw": 4194304, "base": 342267, "total": 1351275, "encode_ms": 786.3, "restore_ms": 53.7}
+{"record": "ECGPCG0001.dat", "mode": "curve", "raw": 4194304, "base": 931744, "total": 967127, "encode_ms": 389.1, "restore_ms": 112.0, "peak": 1}
+{"record": "ECGPCG0001.dat", "mode": "lift", "raw": 4194304, "base": 916636, "total": 1455589, "encode_ms": 88.2, "restore_ms": 42.6}
+{"record": "ECGPCG0001.dat", "mode": "band", "raw": 4194304, "base": 300121, "total": 1533150, "encode_ms": 6232.8, "restore_ms": 39.4}
+{"record": "ECGPCG0001.dat", "mode": "float", "raw": 8388608, "bps": 2571151, "bpx": 2571151, "bpf": 949151}
+{"record": "ECGPCG0002.dat", "mode": "adaptive", "raw": 4194304, "base": 571300, "total": 1050790, "encode_ms": 682.0, "restore_ms": 53.6}
+{"record": "ECGPCG0002.dat", "mode": "curve", "raw": 4194304, "base": 791619, "total": 801522, "encode_ms": 375.7, "restore_ms": 108.1, "peak": 1}
+{"record": "ECGPCG0002.dat", "mode": "lift", "raw": 4194304, "base": 755457, "total": 1228808, "encode_ms": 71.3, "restore_ms": 40.7}
+{"record": "ECGPCG0002.dat", "mode": "band", "raw": 4194304, "base": 266346, "total": 1333392, "encode_ms": 195.4, "restore_ms": 41.8}
+{"record": "ECGPCG0002.dat", "mode": "float", "raw": 8388608, "bps": 2350668, "bpx": 2350668, "bpf": 1411364}
+{"record": "00.dat", "mode": "adaptive", "raw": 4194304, "base": 1253557, "total": 1297591, "encode_ms": 340.8, "restore_ms": 51.2}
+{"record": "00.dat", "mode": "curve", "raw": 4194304, "base": 1236437, "total": 1610862, "encode_ms": 369.0, "restore_ms": 107.1, "peak": 2}
+{"record": "00.dat", "mode": "lift", "raw": 4194304, "base": 684349, "total": 1341133, "encode_ms": 78.0, "restore_ms": 43.8}
+{"record": "00.dat", "mode": "band", "raw": 4194304, "base": 659528, "total": 1982033, "encode_ms": 176.5, "restore_ms": 48.8}
+{"record": "00.dat", "mode": "float", "raw": 8388608, "bps": 2535745, "bpx": 2535745, "bpf": 2528375}

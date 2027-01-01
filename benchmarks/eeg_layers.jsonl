@@ -1,0 +1,36 @@
+{"record": "S001R01.edf", "mode": "adaptive", "base": 484450, "total": 510297}
+{"record": "S001R01.edf", "mode": "curve", "base": 486706, "total": 487159, "peak": 0}
+{"record": "S001R01.edf", "mode": "lift", "base": 266670, "total": 512250}
+{"record": "S001R01.edf", "mode": "band", "base": 256451, "total": 763395}
+{"record": "S001R03.edf", "mode": "adaptive", "base": 1017021, "total": 1057863}
+{"record": "S001R03.edf", "mode": "curve", "base": 1027118, "total": 1027639, "peak": 0}
+{"record": "S001R03.edf", "mode": "lift", "base": 563814, "total": 1083591}
+{"record": "S001R03.edf", "mode": "band", "base": 536235, "total": 1582086}
+{"record": "S001R04.edf", "mode": "adaptive", "base": 1031805, "total": 1032327}
+{"record": "S001R04.edf", "mode": "curve", "base": 1029399, "total": 1029920, "peak": 0}
+{"record": "S001R04.edf", "mode": "lift", "base": 561940, "total": 1085276}
+{"record": "S001R04.edf", "mode": "band", "base": 533263, "total": 1582380}
+{"record": "S002R01.edf", "mode": "adaptive", "base": 483953, "total": 488020}
+{"record": "S002R01.edf", "mode": "curve", "base": 477691, "total": 478144, "peak": 0}
+{"record": "S002R01.edf", "mode": "lift", "base": 250819, "total": 494216}
+{"record": "S002R01.edf", "mode": "band", "base": 235621, "total": 731724}
+{"record": "S002R03.edf", "mode": "adaptive", "base": 1009815, "total": 1010337}
+{"record": "S002R03.edf", "mode": "curve", "base": 995567, "total": 996088, "peak": 0}
+{"record": "S002R03.edf", "mode": "lift", "base": 519429, "total": 1021917}
+{"record": "S002R03.edf", "mode": "band", "base": 486493, "total": 1496431}
+{"record": "S002R04.edf", "mode": "adaptive", "base": 947213, "total": 947735}
+{"record": "S002R04.edf", "mode": "curve", "base": 931366, "total": 931887, "peak": 0}
+{"record": "S002R04.edf", "mode": "lift", "base": 496624, "total": 965158}
+{"record": "S002R04.edf", "mode": "band", "base": 467652, "total": 1415605}
+{"record": "S003R01.edf", "mode": "adaptive", "base": 495216, "total": 548768}
+{"record": "S003R01.edf", "mode": "curve", "base": 510514, "total": 510967, "peak": 0}
+{"record": "S003R01.edf", "mode": "lift", "base": 279024, "total": 539786}
+{"record": "S003R01.edf", "mode": "band", "base": 264955, "total": 795212}
+{"record": "S003R03.edf", "mode": "adaptive", "base": 1029991, "total": 1160874}
+{"record": "S003R03.edf", "mode": "curve", "base": 1064041, "total": 1064562, "peak": 0}
+{"record": "S003R03.edf", "mode": "lift", "base": 581064, "total": 1129954}
+{"record": "S003R03.edf", "mode": "band", "base": 540855, "total": 1624522}
+{"record": "S003R04.edf", "mode": "adaptive", "base": 1138396, "total": 1138918}
+{"record": "S003R04.edf", "mode": "curve", "base": 1140196, "total": 1140717, "peak": 0}
+{"record": "S003R04.edf", "mode": "lift", "base": 616908, "total": 1207031}
+{"record": "S003R04.edf", "mode": "band", "base": 564339, "total": 1725155}
