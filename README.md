@@ -3,36 +3,112 @@
 [![Tests](https://github.com/vzeman/biosignal-codec/actions/workflows/test.yml/badge.svg)](https://github.com/vzeman/biosignal-codec/actions/workflows/test.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A Rust library and command-line tool for multichannel sensor recordings. Compress raw interleaved samples, restore the original bytes, or open a recording once and read windows for training from Rust or Python.
+A Rust library and CLI for compressing EEG, ECG, motion and other multichannel recordings. Store samples losslessly, read short windows for training, or create smaller working copies with an explicit error limit.
 
-**[Rust and CLI reference for every option](docs/usage.md)** · **[Training, migration and real-data benchmarks](docs/training.md)** · [64-channel EEG benchmarks](docs/eeg.md) · [Illustrated algorithm guide](docs/options.md) · [Wire format](FORMAT.md) · [Benchmark index and reproduction](benchmarks/README.md)
+[Quick start](#install) · [Rust and CLI reference](docs/usage.md) · [EEG workflow](#record-and-archive-eeg) · [Training](#training-and-random-access) · [Benchmarks](benchmarks/README.md) · [Wire format](FORMAT.md)
 
-Use `pack` for standard BPS1, `repack 65536` for a seekable BPS1 training copy of an existing lossless stream, or `pack-adaptive` for bounded i16 compression. The experimental BPX1 modes require the updated reader.
+## Choose a profile
 
-For correlated 16-bit channels, [Rust spatial prediction](docs/eeg.md#native-rust-spatial-prediction) reduced lossless size by **22.4%** versus standard BPS1 on nine 64-channel EEG recordings. Use `pack-spatial 64 1048576` on interleaved i16 samples or `repack-spatial 1048576` on an existing two-byte lossless stream. Both write BPX1 and require a method 7 reader. The default writer remains BPS1.
+| Goal | Start with | What to expect |
+|---|---|---|
+| Preserve every byte and support older readers | `pack 2 64` for 64-channel i16 | Standard BPS1, no calibration |
+| Compress correlated EEG without calibration | `pack-spatial 64 1048576 tuned` | Predict each channel from others in the same block |
+| Record EEG with a prior calibration | [Eco at 32 KiB](docs/eeg.md#eco-recording) | Fit the model offline and share it across upload blocks |
+| Archive EEG after upload | [Archive at 1 MiB](docs/eeg.md#offline-archive-compression) | Smaller files with more encoding and decoding work |
+| Sample frequent training windows | `repack 65536` on lossless BPS1 or BPX1 | Smaller independent blocks limit work per random read |
+| Allow bounded error on an i16 copy | `pack-adaptive 64 0.5 65536` | A 0.5% centered RMS error limit per channel and block |
 
-For slightly smaller lossless files with the same method 7 decoder, append `tuned` to either spatial command. On these EEG recordings it saved another 3.10% with 1 MiB blocks. See [Rust profile measurements and compatibility](docs/eeg.md#rust-encoder-profiles) before using `search` or `ordered`.
+For the full set of options, see [spatial modes](docs/usage.md#spatial-mode-choices), [trained models](docs/usage.md#calibrated-recording-and-archiving) and the [illustrated algorithm guide](docs/options.md).
 
-For offline compression, [additional spatial profiles](docs/eeg.md#additional-lossless-profiles) include `window` (method 7), `global` (method 8), and experimental temporal, wavelet and rANS modes. On the same EEG recordings, `window` saved 1.57% over `tuned` at 1 MiB with similar decode speed and nearly twice the encoding time.
+## Install
 
-[Adaptive and packed EEG profiles](docs/eeg.md#adaptive-and-packed-spatial-profiles) add lossless block splitting and channel refitting. Use `adaptive` for method 8 compatibility. At 64 KiB, `packed` saved 4.34% over `global` with about 20% longer batch reads and may require a method 23 reader. For low-power recording, try [device encoding and cloud archiving](docs/eeg.md#device-encoding-and-cloud-archiving). At 64 KiB, `pack-spatial 64 65536 device` encoded 4.35× faster than `tuned` on the test Mac with 1.27% larger files. The optional `device-rice` profile needs a method 23 reader.
+Use stable Rust with Cargo and a system installation of libzstd. On macOS use `brew install zstd`. On Debian or Ubuntu use `sudo apt install libzstd-dev zstd`. For a custom library location set `ZSTD_LIB_DIR` to its directory.
 
-[Offline training and shared uploads](docs/eeg.md#offline-training-and-shared-uploads) let the recorder reuse a model from a previous recording. On held-out EEG at 64 KiB, ordered uploads saved 4.06% in bytes and 12.3% in encoding time versus `device`. Use `pack-trained` for direct BPX1 compatibility or `pack-upload` with `expand-upload` in the cloud.
+```sh
+git clone https://github.com/vzeman/biosignal-codec.git
+cd biosignal-codec
+cargo install --locked --path .
+cargo run --release --example record
+python3 examples/windows.py
+```
 
-[Eco recording](docs/eeg.md#eco-recording) groups residual bytes and chooses an electrode order offline. At 32 KiB it reduced upload size by 2.10% and encoding time by 18.5% versus ordered uploads on the same six EEG recordings. Eco requires a method 24 reader or a cloud export to BPS1.
+Include the library in another Rust project with this entry under `[dependencies]`.
 
-[Trained Huffman recording](docs/eeg.md#trained-huffman-recording) adds optional `table` and `table-ar` models. At 32 KiB, `table-ar` reduced upload size by 3.51% versus Eco with longer encode and decode times. Use `repack-upload` to change the model and block size on a phone or server.
+```toml
+biosignal-codec = { git = "https://github.com/vzeman/biosignal-codec", branch = "main" }
+```
 
-[Offline archive compression](docs/eeg.md#offline-archive-compression) tries up to 24 temporal lags per block. It saved 2.76% over 1 MiB Eco on six recordings, with about 10× the encoding time and 55% longer decoding. Keep Eco for acquisition and frequent reads. Archive is opt-in and requires a method 27 reader or legacy export.
+The examples here target `main`. The older `v0.3.0` tag lacks the new EEG profiles. Commit your application's Cargo.lock to pin the resolved revision. Run `cargo doc --no-deps --open` to browse the Rust API locally.
 
-Across **177 waveform files** from two PhysioNet collections, BPS1 reduced 24.52 GB to 7.68 GB. Every decoded recording matched its original bytes and the release SHA-256 manifest.
+## Compress and verify
 
-| Complete waveform collection | Files | Original | BPS1 | Ratio | Saved |
+For a two-channel recording with signed 16-bit samples, use 2 bytes per word and 2 channels. Use fresh output filenames. Shell redirection overwrites existing files.
+
+```sh
+biosignal-codec pack 2 2 < recording.dat > recording.dat.bps
+biosignal-codec unpack < recording.dat.bps > restored.dat && cmp recording.dat restored.dat
+```
+
+Keep the original until the command succeeds and backups are in place. The decoder verifies the checksum at the end. Discard all output on error. BPS1 provides no encryption or authentication. Apply appropriate access controls to recordings.
+
+| Input | Width | Channels |
+|---|---:|---:|
+| One 16-bit ECG lead or mono PCM | 2 | 1 |
+| Three-axis 16-bit accelerometer | 2 | 3 |
+| Eight channels of 32-bit samples | 4 | 8 |
+| Packed WFDB 212, two 12-bit samples per triplet | 3 | 1 per channel pair |
+| Text, unfamiliar headers, arbitrary bytes | 1 | 1 |
+
+Hints affect compression efficiency. Every valid layout preserves all bits including floating-point representations, padding and missing-value codes. Formats with separate headers, gain factors, timestamps or metadata still need their normal readers. Already compressed archives may grow slightly.
+
+## Record and archive EEG
+
+This example uses headerless, interleaved little-endian i16 samples with 64 channels. Extract digital samples from EDF first. Keep electrode names, order, sample rate, units, annotations and calibration metadata alongside the recording. Use a separate baseline with the same electrode layout, up to 16 MiB.
+
+```sh
+# Calibrate offline and provision recorder.btm on the recorder.
+biosignal-codec train-spatial 64 eco 32768 < baseline.i16 > recorder.btm
+
+# Record and send the self-contained upload through the mobile app.
+biosignal-codec pack-upload 64 32768 recorder.btm < session.i16 > upload.bpt
+
+# On the server, expand once for indexed training reads.
+biosignal-codec expand-upload < upload.bpt > training.bpx
+
+# Optionally compress again for long-term storage.
+biosignal-codec train-spatial 64 archive 1048576 < baseline.i16 > archive.btm
+biosignal-codec repack-upload 1048576 archive.btm < training.bpx > archive.bpt
+biosignal-codec unpack < archive.bpt > restored.i16 && cmp session.i16 restored.i16
+```
+
+The application handles recording, transfer and scheduling. Running Archive after upload leaves the recorder workload and transmitted bytes unchanged. The final comparison assumes access to the original samples for verification.
+
+### Real EEG results
+
+Six held-out 64-channel PhysioNet EEGMMIDB recordings at 160 Hz contained 15,278,080 raw bytes. All three profiles restored every sample exactly. Times are medians of five in-memory passes on an Apple M3 Max, excluding calibration and file I/O.
+
+| Profile | Upload bytes | Raw / stored | Encode | Decode | 768 window reads |
 |---|---:|---:|---:|---:|---:|
-| [Auricle](https://physionet.org/content/auricle/1.0.0/) · motion, cardiovascular signals, sound and respiration | 108 | 16.50 GB | 5.58 GB | 2.96× | 66.2% |
-| [EPHNOGRAM](https://physionet.org/content/ephnogram/1.0.0/) · ECG and heart sounds | 69 | 8.02 GB | 2.10 GB | 3.81× | 73.8% |
+| Eco 32 KiB | 4,840,258 | 3.16× | 47 ms | 45 ms | 134 ms |
+| Eco 1 MiB | 4,572,566 | 3.34× | 50 ms | 43 ms | 171 ms |
+| Archive 1 MiB | 4,446,390 | 3.44× | 511 ms | 67 ms | 265 ms |
 
-The [full byte counts](benchmarks/full.jsonl) cover the WFDB `.dat` files only. Keep the matching headers, annotations and licenses. No recordings are distributed here.
+**Archive saved 8.14% over the recorder upload and 2.76% over Eco at the same block size.** At 1 MiB, Archive took about 10× as long to encode and 55% longer to decode. Eco at 32 KiB was fastest for the four-second training windows, read in batches of 32 from expanded BPX1 files. Device energy consumption was not measured.
+
+[Benchmark methodology](docs/eeg.md#offline-archive-compression) · [Raw results](benchmarks/eeg_archive.csv) · [Repeat run](benchmarks/eeg_archive_repeat.csv) · [Reproduce locally](benchmarks/README.md)
+
+### Compatibility and migration
+
+The current reader accepts older recordings. The default `pack` writer still produces BPS1. Shared uploads (BPT1) decode directly with `unpack`. Expand them to BPX1 before indexing or repacking. Direct Eco and Archive reads require support for methods 24 and 27 respectively.
+
+```sh
+# Export a lossless archive for an original BPS1 reader.
+biosignal-codec expand-upload < archive.bpt > archive.bpx
+biosignal-codec repack 65536 < archive.bpx > compatible.bps
+biosignal-codec unpack-lossless < compatible.bps > legacy.i16 && cmp session.i16 legacy.i16
+```
+
+For existing two-byte lossless BPS1 or BPX1 recordings, pass the file directly to `repack-upload` in place of `training.bpx`. Rebuild indexes after conversion. Repacking cannot recover information discarded by earlier lossy processing.
 
 ## How compression works
 
@@ -58,24 +134,6 @@ In this example, the RMS difference is 11.473 counts and the original standard d
 
 [Regenerate the figures](benchmarks/visuals.py) with `cargo build --release --locked` and `python3 benchmarks/visuals.py` from the repository root with NumPy and Matplotlib installed. The traces are synthetic. The comparison below uses published aggregate measurements.
 
-## Install
-
-Use stable Rust with Cargo and a system installation of libzstd. On macOS use `brew install zstd`. On Debian or Ubuntu use `sudo apt install libzstd-dev zstd`. For a custom library location set `ZSTD_LIB_DIR` to its directory.
-
-```sh
-git clone https://github.com/vzeman/biosignal-codec.git
-cd biosignal-codec
-cargo install --locked --path .
-cargo run --release --example record
-python3 examples/windows.py
-```
-
-Include the library in another Rust project with this entry under `[dependencies]`.
-
-```toml
-biosignal-codec = { git = "https://github.com/vzeman/biosignal-codec", branch = "main" }
-```
-
 ## Convert a lossless recording
 
 For a BPS1 file made with `pack 2 CHANNELS` containing raw signed little-endian i16 samples, convert without a raw temporary file. Write to a **different path** and discard partial output on any error.
@@ -91,27 +149,6 @@ For interleaved little-endian float32 recordings made with `pack 4 CHANNELS`, us
 Both conversions read channels from BPS1 and reject previously lossy streams. The caller must know the sample type. Never apply waveform conversion directly to opaque files such as ZIP, labels, or WAV headers. For a known exact header followed exclusively by float32 frames, `convert-f32-payload 0.5 FRAMES CHANNELS PREFIX_BYTES` preserves the prefix verbatim. Check the original file layout independently.
 
 Rust callers can use `convert::i16` or `convert::f32` with 50 basis points. Use `decode` for all formats. Expand BPT1 with `trained::expand` before using `Indexed::open`. Use `decode_lossless` and `unpack-lossless` for strict BPS1 input. Check `loss_basis_points()` on an index to inspect provenance. Neither a loss setting nor a filename extension is needed to read the output.
-
-## Compress and verify
-
-For a two-channel recording with signed 16-bit samples, use 2 bytes per word and 2 channels. Use fresh output filenames. Shell redirection overwrites existing files.
-
-```sh
-biosignal-codec pack 2 2 < recording.dat > recording.dat.bps
-biosignal-codec unpack < recording.dat.bps > restored.dat && cmp recording.dat restored.dat
-```
-
-Keep the original until the command succeeds and backups are in place. The decoder verifies the checksum at the end. Discard all output on error. BPS1 provides no encryption or authentication. Apply appropriate access controls to recordings.
-
-| Input | Width | Channels |
-|---|---:|---:|
-| One 16-bit ECG lead or mono PCM | 2 | 1 |
-| Three-axis 16-bit accelerometer | 2 | 3 |
-| Eight channels of 32-bit samples | 4 | 8 |
-| Packed WFDB 212, two 12-bit samples per triplet | 3 | 1 per channel pair |
-| Text, unfamiliar headers, arbitrary bytes | 1 | 1 |
-
-Hints affect compression efficiency. Every valid layout preserves all bits including floating-point representations, padding and missing-value codes. Formats with separate headers, gain factors, timestamps or metadata still need their normal readers. Already compressed archives may grow slightly.
 
 ## Optional bounded loss for i16 signals
 
@@ -184,6 +221,15 @@ Opening a recording verifies it once and builds a compact in-memory block index.
 - [Format and protocol](FORMAT.md) describes the on-disk bytes and CLI for other languages.
 
 ## Compression benchmarks
+
+Across **177 waveform files** from two PhysioNet collections, BPS1 reduced 24.52 GB to 7.68 GB. Every decoded recording matched its original bytes and the release SHA-256 manifest.
+
+| Complete waveform collection | Files | Original | BPS1 | Ratio | Saved |
+|---|---:|---:|---:|---:|---:|
+| [Auricle](https://physionet.org/content/auricle/1.0.0/) · motion, cardiovascular signals, sound and respiration | 108 | 16.50 GB | 5.58 GB | 2.96× | 66.2% |
+| [EPHNOGRAM](https://physionet.org/content/ephnogram/1.0.0/) · ECG and heart sounds | 69 | 8.02 GB | 2.10 GB | 3.81× | 73.8% |
+
+The [full byte counts](benchmarks/full.jsonl) cover the WFDB `.dat` files only. Keep the matching headers, annotations and licenses. No recordings are distributed here.
 
 First three files per collection, sorted by relative path. Decimal MB, sums across files. The comparison uses whole-file Zstandard level 3 without a checksum. BPS1 uses independent blocks and includes a SHA-256 trailer. Ratios divide original bytes by BPS1 bytes. These small samples are illustrative and can differ substantially from full-collection results.
 
